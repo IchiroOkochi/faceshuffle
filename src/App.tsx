@@ -1,0 +1,451 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createDemoPieces } from './demoPieces';
+import { extractPieces, FaceNotFoundError, loadModels, prepareImage } from './extract';
+import { LAYER_ORDER, PIECE_LABEL, PIECE_ORDER, type PieceId, type PieceSet, type Point } from './types';
+
+type Positions = Partial<Record<PieceId, Point>>;
+
+type Screen =
+  | { kind: 'home'; error?: string }
+  | { kind: 'camera' }
+  | { kind: 'processing' }
+  | { kind: 'placing'; pieces: PieceSet }
+  | { kind: 'reveal'; pieces: PieceSet; positions: Positions };
+
+export default function App() {
+  const [screen, setScreen] = useState<Screen>({ kind: 'home' });
+  const fileRef = useRef<HTMLInputElement>(null);
+  const captureRef = useRef<HTMLInputElement>(null);
+
+  // Warm up the AI models in the background so processing feels quick.
+  useEffect(() => {
+    loadModels().catch(() => {});
+  }, []);
+
+  const process = useCallback(async (source: Blob | HTMLCanvasElement) => {
+    setScreen({ kind: 'processing' });
+    // let the loading screen paint before heavy work
+    await new Promise((r) => setTimeout(r, 50));
+    try {
+      const photo = await prepareImage(source);
+      const pieces = await extractPieces(photo);
+      setScreen({ kind: 'placing', pieces });
+    } catch (e) {
+      console.error(e);
+      const error =
+        e instanceof FaceNotFoundError
+          ? '顔が見つかりませんでした。正面を向いた、明るい写真でもう一度試してください。'
+          : 'うまく処理できませんでした。通信状況を確認して、もう一度試してください。';
+      setScreen({ kind: 'home', error });
+    }
+  }, []);
+
+  const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) process(f);
+  };
+
+  return (
+    <div className="app">
+      <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
+      <input ref={captureRef} type="file" accept="image/*" capture="user" hidden onChange={onFile} />
+
+      {screen.kind === 'home' && (
+        <Home
+          error={screen.error}
+          onCamera={() => setScreen({ kind: 'camera' })}
+          onPick={() => fileRef.current?.click()}
+          onDemo={() => setScreen({ kind: 'placing', pieces: createDemoPieces() })}
+        />
+      )}
+      {screen.kind === 'camera' && (
+        <Camera
+          onCapture={(c) => process(c)}
+          onCancel={() => setScreen({ kind: 'home' })}
+          onUnavailable={() => {
+            setScreen({ kind: 'home' });
+            captureRef.current?.click();
+          }}
+        />
+      )}
+      {screen.kind === 'processing' && <Processing />}
+      {screen.kind === 'placing' && (
+        <Placement
+          pieces={screen.pieces}
+          onDone={(positions) => setScreen({ kind: 'reveal', pieces: screen.pieces, positions })}
+          onQuit={() => setScreen({ kind: 'home' })}
+        />
+      )}
+      {screen.kind === 'reveal' && (
+        <Reveal
+          pieces={screen.pieces}
+          positions={screen.positions}
+          onReplay={() => setScreen({ kind: 'placing', pieces: screen.pieces })}
+          onNew={() => setScreen({ kind: 'home' })}
+        />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function Home(props: { error?: string; onCamera: () => void; onPick: () => void; onDemo: () => void }) {
+  const canShareLink = typeof navigator.share === 'function';
+  return (
+    <main className="home">
+      <div className="logo">🎭</div>
+      <h1>
+        FaceShuffle
+        <small>AI福笑い</small>
+      </h1>
+      <p className="lead">
+        顔写真をAIがパーツに分解。
+        <br />
+        見えないまま並べて、最後に答え合わせ！
+      </p>
+      {props.error && <p className="error">{props.error}</p>}
+      <div className="buttons">
+        <button className="btn primary" onClick={props.onCamera}>
+          📷 カメラで撮る
+        </button>
+        <button className="btn" onClick={props.onPick}>
+          🖼️ 写真を選ぶ
+        </button>
+        <button className="btn ghost" onClick={props.onDemo}>
+          🎨 イラストで試す
+        </button>
+      </div>
+      <ol className="howto">
+        <li>正面を向いた顔写真を撮る</li>
+        <li>パーツが1つずつ出てくるので、好きな場所に置く（置いたパーツは消えます）</li>
+        <li>8つ置いたら、全部いっせいに登場！</li>
+      </ol>
+      <p className="note">
+        写真はこの端末の中だけで処理され、どこにもアップロードされません。本人や許可をもらった人の写真で遊んでください。
+      </p>
+      {canShareLink && (
+        <button
+          className="link"
+          onClick={() => navigator.share({ title: 'FaceShuffle — AI福笑い', url: location.href }).catch(() => {})}
+        >
+          🔗 このゲームを友達に送る
+        </button>
+      )}
+    </main>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function Camera(props: { onCapture: (c: HTMLCanvasElement) => void; onCancel: () => void; onUnavailable: () => void }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [ready, setReady] = useState(false);
+  const unavailableRef = useRef(props.onUnavailable);
+  unavailableRef.current = props.onUnavailable;
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let cancelled = false;
+    (async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('no camera api');
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 1280 } },
+          audio: false,
+        });
+        if (cancelled) return;
+        const v = videoRef.current!;
+        v.srcObject = stream;
+        await v.play();
+        setReady(true);
+      } catch (e) {
+        console.warn(e);
+        if (!cancelled) unavailableRef.current();
+      }
+    })();
+    return () => {
+      cancelled = true;
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const shoot = () => {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth) return;
+    const c = document.createElement('canvas');
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
+    const ctx = c.getContext('2d')!;
+    // mirror so the photo matches the preview the player saw
+    ctx.translate(c.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(v, 0, 0);
+    props.onCapture(c);
+  };
+
+  return (
+    <main className="camera">
+      <div className="viewfinder">
+        <video ref={videoRef} playsInline muted />
+        <div className="face-guide" />
+        {!ready && <div className="camera-wait">カメラを起動中…</div>}
+      </div>
+      <p className="hint">顔を枠に合わせて、正面を向いてください</p>
+      <div className="camera-bar">
+        <button className="btn small ghost" onClick={props.onCancel}>
+          戻る
+        </button>
+        <button className="shutter" onClick={shoot} disabled={!ready} aria-label="撮影" />
+        <span className="spacer" />
+      </div>
+    </main>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function Processing() {
+  return (
+    <main className="processing">
+      <div className="spinner" />
+      <p>AIが顔をパーツに分解中…</p>
+      <p className="note">初回はAIモデルの読み込みに少し時間がかかります</p>
+    </main>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function PieceImg(props: {
+  piece: PieceSet[PieceId];
+  pos: Point;
+  className?: string;
+  style?: React.CSSProperties;
+  onPointerDown?: (e: React.PointerEvent<HTMLImageElement>) => void;
+}) {
+  const { piece, pos } = props;
+  return (
+    <img
+      className={`piece ${props.className ?? ''}`}
+      src={piece.url}
+      alt={PIECE_LABEL[piece.id]}
+      draggable={false}
+      onPointerDown={props.onPointerDown}
+      style={{
+        left: `${(pos.x - piece.w / 2) * 100}%`,
+        top: `${(pos.y - piece.h / 2) * 100}%`,
+        width: `${piece.w * 100}%`,
+        height: `${piece.h * 100}%`,
+        ...props.style,
+      }}
+    />
+  );
+}
+
+const START: Point = { x: 0.5, y: 0.5 };
+
+function Placement(props: { pieces: PieceSet; onDone: (p: Positions) => void; onQuit: () => void }) {
+  const [step, setStep] = useState(0);
+  const [pos, setPos] = useState<Point>(START);
+  const [saved, setSaved] = useState<Positions>({});
+  const [moved, setMoved] = useState(false);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; dx: number; dy: number } | null>(null);
+
+  const id = PIECE_ORDER[step];
+  const piece = props.pieces[id];
+  const isLast = step === PIECE_ORDER.length - 1;
+
+  const toStage = (e: React.PointerEvent) => {
+    const r = stageRef.current!.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.width };
+  };
+
+  const onDown = (e: React.PointerEvent<HTMLElement>) => {
+    e.preventDefault();
+    const p = toStage(e);
+    // Grabbing the piece keeps the finger offset; tapping empty canvas jumps the piece there.
+    const onPiece = e.target instanceof HTMLImageElement;
+    drag.current = { id: e.pointerId, dx: onPiece ? pos.x - p.x : 0, dy: onPiece ? pos.y - p.y : 0 };
+    stageRef.current!.setPointerCapture(e.pointerId);
+    if (!onPiece) {
+      setPos(clamp(p));
+      setMoved(true);
+    }
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const p = toStage(e);
+    setPos(clamp({ x: p.x + d.dx, y: p.y + d.dy }));
+    setMoved(true);
+  };
+  const onUp = (e: React.PointerEvent) => {
+    if (drag.current?.id === e.pointerId) drag.current = null;
+  };
+
+  const next = () => {
+    const all = { ...saved, [id]: pos };
+    if (isLast) {
+      props.onDone(all);
+      return;
+    }
+    setSaved(all);
+    setStep(step + 1);
+    setPos(START);
+    setMoved(false);
+  };
+
+  return (
+    <main className="placing">
+      <header className="bar">
+        <button className="btn small ghost" onClick={props.onQuit}>
+          やめる
+        </button>
+        <div className="progress">
+          {PIECE_ORDER.map((p, i) => (
+            <span key={p} className={i < step ? 'dot done' : i === step ? 'dot now' : 'dot'} />
+          ))}
+        </div>
+        <span className="count">
+          {step + 1}/{PIECE_ORDER.length}
+        </span>
+      </header>
+      <h2 className="piece-title">
+        <span>{PIECE_LABEL[id]}</span>を置こう
+      </h2>
+      <div
+        className="stage"
+        ref={stageRef}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+      >
+        <PieceImg key={id} piece={piece} pos={pos} className="active" />
+      </div>
+      <p className="hint">{moved ? 'ここでいい？' : 'ドラッグ（またはタップ）して好きな場所へ'}</p>
+      <button className="btn primary wide" onClick={next}>
+        {isLast ? '🎉 答え合わせ！' : '次へ →'}
+      </button>
+    </main>
+  );
+}
+
+function clamp(p: Point): Point {
+  return { x: Math.min(1, Math.max(0, p.x)), y: Math.min(1, Math.max(0, p.y)) };
+}
+
+// ---------------------------------------------------------------------------
+
+const BG = '#fffdf8';
+
+function renderComposite(pieces: PieceSet, positions: Positions, size = 1080): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, size, size);
+  ctx.imageSmoothingQuality = 'high';
+  for (const id of LAYER_ORDER) {
+    const p = pieces[id];
+    const pos = positions[id] ?? p.home;
+    ctx.drawImage(p.canvas, (pos.x - p.w / 2) * size, (pos.y - p.h / 2) * size, p.w * size, p.h * size);
+  }
+  ctx.fillStyle = 'rgba(80,50,30,0.45)';
+  ctx.font = `600 ${size * 0.026}px system-ui, sans-serif`;
+  ctx.textAlign = 'right';
+  ctx.fillText('FaceShuffle 🎭', size * 0.97, size * 0.965);
+  return c;
+}
+
+function toBlob(c: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob failed'))), 'image/png'));
+}
+
+function Reveal(props: { pieces: PieceSet; positions: Positions; onReplay: () => void; onNew: () => void }) {
+  const [count, setCount] = useState(3);
+  const [answer, setAnswer] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+
+  useEffect(() => {
+    if (count <= 0) return;
+    const t = setTimeout(() => setCount(count - 1), 700);
+    return () => clearTimeout(t);
+  }, [count]);
+
+  useEffect(() => {
+    toBlob(renderComposite(props.pieces, props.positions))
+      .then((b) => setFile(new File([b], 'faceshuffle.png', { type: 'image/png' })))
+      .catch(console.error);
+  }, [props.pieces, props.positions]);
+
+  const canShareFile = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+
+  const save = () => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+  const share = async () => {
+    if (!file) return;
+    try {
+      await navigator.share({ files: [file], title: 'FaceShuffle — AI福笑い' });
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') save();
+    }
+  };
+
+  const shown = count <= 0;
+  return (
+    <main className="reveal">
+      <h2 className="piece-title">{shown ? (answer ? '正解はこちら' : 'できあがり！') : 'いっせいに…'}</h2>
+      <div className="stage">
+        {shown &&
+          LAYER_ORDER.map((id, i) => (
+            <PieceImg
+              key={id}
+              piece={props.pieces[id]}
+              pos={answer ? props.pieces[id].home : (props.positions[id] ?? props.pieces[id].home)}
+              className="revealed"
+              style={{ animationDelay: `${i * 0.04}s` }}
+            />
+          ))}
+        {!shown && <div className="countdown">{count}</div>}
+      </div>
+      {shown && (
+        <div className="buttons">
+          <button className="btn small toggle" onClick={() => setAnswer(!answer)}>
+            {answer ? '😂 自分の作品に戻す' : '🙂 正解を見る'}
+          </button>
+          <div className="row">
+            {canShareFile && (
+              <button className="btn primary" onClick={share}>
+                📤 シェア
+              </button>
+            )}
+            <button className={canShareFile ? 'btn' : 'btn primary'} onClick={save} disabled={!file}>
+              💾 画像を保存
+            </button>
+          </div>
+          <div className="row">
+            <button className="btn ghost" onClick={props.onReplay}>
+              🔁 もう一回
+            </button>
+            <button className="btn ghost" onClick={props.onNew}>
+              📷 別の写真で
+            </button>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
