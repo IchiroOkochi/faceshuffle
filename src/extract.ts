@@ -301,6 +301,13 @@ function cut(src: HTMLCanvasElement, mask: HTMLCanvasElement): { canvas: HTMLCan
 /** How much darker (25th percentile) the brow must be than the skin above it (median). */
 const BROW_CONTRAST = 0.15;
 
+function circlePoly(c: Point, r: number, n = 16): Point[] {
+  return Array.from({ length: n }, (_, i) => ({
+    x: c.x + r * Math.cos((i / n) * Math.PI * 2),
+    y: c.y + r * Math.sin((i / n) * Math.PI * 2),
+  }));
+}
+
 function inPoly(x: number, y: number, poly: Point[]): boolean {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -397,8 +404,8 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
   // --- Eyebrows, eyes, nose, mouth ---------------------------------------------------------
   const sideOf = (a: Point[], b: Point[]) => (centroid(a).x < centroid(b).x ? [a, b] : [b, a]);
   const [browCoreL, browCoreR] = sideOf(hull(BROW_A.map((i) => lm[i])), hull(BROW_B.map((i) => lm[i])));
-  const browL = scalePoly(browCoreL, 1.15, 1.7);
-  const browR = scalePoly(browCoreR, 1.15, 1.7);
+  let browL = scalePoly(browCoreL, 1.15, 1.7);
+  let browR = scalePoly(browCoreR, 1.15, 1.7);
   const [eyeL, eyeR] = sideOf(
     scalePoly(hull(EYE_A.map((i) => lm[i])), 1.45, 2.1),
     scalePoly(hull(EYE_B.map((i) => lm[i])), 1.45, 2.1),
@@ -416,21 +423,75 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
     ['mouth', mouthPoly],
   ];
   // Eyebrows are placed from the face shape, so they'd exist even when shaved off.
-  // Only keep a brow piece when the brow area is clearly darker than the skin above it.
+  // Only drop a brow piece when we're confident it's bare skin. Anything uncertain keeps the brow:
+  // bangs over the brow, or the brow estimate drifting when it's hidden, must not delete it.
   const px = ctx2d(photo).getImageData(0, 0, W, H).data;
-  const browPresent = (core: Point[], id: PieceId) => {
+  const cleanSkin = (i: number) => hair[i] < 0.3 && faceSkin[i] > 0.5;
+  const median = (a: number[]) => a[Math.floor(a.length * 0.5)];
+  // Skin reference per side: a tall forehead band above that brow, with a gap so the brow itself
+  // (even if the estimate drifted) doesn't leak in. Per side, because faces are often lit unevenly.
+  // If bangs hide the forehead, fall back to the cheek on the same side.
+  const skinRefFor = (core: Point[]) => {
+    const xs = core.map((p) => p.x);
+    const ys = core.map((p) => p.y);
+    const x0 = Math.min(...xs);
+    const x1 = Math.max(...xs);
+    const top = Math.min(...ys);
+    const hb = Math.max(...ys) - top;
+    const m = (x1 - x0) * 0.1;
+    const band: Point[] = [
+      { x: x0 + m, y: top - hb * 3.2 },
+      { x: x1 - m, y: top - hb * 3.2 },
+      { x: x1 - m, y: top - hb * 0.9 },
+      { x: x0 + m, y: top - hb * 0.9 },
+    ];
+    const forehead = sampleLum(px, W, H, band, 0, cleanSkin);
+    if (forehead.length >= 40) return median(forehead);
+    const cx = (x0 + x1) / 2;
+    const cheek = Math.abs(lm[205].x - cx) < Math.abs(lm[425].x - cx) ? lm[205] : lm[425];
+    const c = sampleLum(px, W, H, circlePoly(cheek, fw * 0.07), 0, cleanSkin);
+    return c.length >= 20 ? median(c) : 0;
+  };
+  /** Returns whether the brow exists and a vertical correction for its position. */
+  const findBrow = (core: Point[], id: PieceId): { present: boolean; dy: number } => {
     const ys = core.map((p) => p.y);
     const h = Math.max(...ys) - Math.min(...ys);
-    const inside = sampleLum(px, W, H, core, 0, () => true);
-    const above = sampleLum(px, W, H, core, -h * 1.6, (i) => hair[i] < 0.3 && faceSkin[i] > 0.5);
-    if (inside.length < 20 || above.length < 20) return true; // can't tell: keep it
-    const ref = above[Math.floor(above.length * 0.5)];
-    const dark = inside[Math.floor(inside.length * 0.25)];
-    const contrast = (ref - dark) / Math.max(1, ref);
-    console.debug('[faceshuffle] brow contrast', id, contrast.toFixed(3));
-    return contrast > BROW_CONTRAST;
+    const region = scalePoly(core, 1.05, 1.2);
+    let total = 0;
+    let hairy = 0;
+    const inside = sampleLum(px, W, H, region, 0, (i) => {
+      total++;
+      if (hair[i] > 0.4) hairy++;
+      return true;
+    });
+    if (inside.length < 20) return { present: true, dy: 0 }; // can't tell: keep it
+    const ref = skinRefFor(core);
+    if (ref <= 0) return { present: true, dy: 0 };
+    const contrast = (lums: number[]) => (ref - lums[Math.floor(lums.length * 0.25)]) / ref;
+    const c0 = contrast(inside);
+    console.debug('[faceshuffle] brow', id, 'contrast', c0.toFixed(3), 'hair', (hairy / total).toFixed(2));
+    if (c0 > BROW_CONTRAST) return { present: true, dy: 0 };
+    // When the brow is partly hidden the landmark estimate can drift onto bare skin.
+    // Look a little higher (ignoring hair; lower would hit the eyelid crease) for the real brow and move the piece there.
+    let best = { c: -1, dy: 0 };
+    for (const k of [-1.4, -1.0, -0.6, -0.3]) {
+      const lums = sampleLum(px, W, H, region, k * h, (i) => hair[i] < 0.5);
+      if (lums.length < 20) continue;
+      const c = contrast(lums);
+      if (c > best.c) best = { c, dy: k * h };
+    }
+    console.debug('[faceshuffle] brow', id, 'search best', best.c.toFixed(3), 'at', (best.dy / h).toFixed(1), 'h');
+    if (best.c > BROW_CONTRAST + 0.05) return { present: true, dy: best.dy };
+    if (hairy / total > 0.25) return { present: true, dy: 0 }; // bangs over the brow: keep it
+    return { present: false, dy: 0 };
   };
-  const hasBrow = { leftBrow: browPresent(browCoreL, 'leftBrow'), rightBrow: browPresent(browCoreR, 'rightBrow') };
+  const browFixL = findBrow(browCoreL, 'leftBrow');
+  const browFixR = findBrow(browCoreR, 'rightBrow');
+  if (browFixL.dy) browL = browL.map((p) => ({ x: p.x, y: p.y + browFixL.dy }));
+  if (browFixR.dy) browR = browR.map((p) => ({ x: p.x, y: p.y + browFixR.dy }));
+  featureMasks[0][1] = browL;
+  featureMasks[1][1] = browR;
+  const hasBrow = { leftBrow: browFixL.present, rightBrow: browFixR.present };
 
   for (const [id, poly] of featureMasks) {
     if ((id === 'leftBrow' || id === 'rightBrow') && !hasBrow[id]) continue;
