@@ -74,23 +74,22 @@ export interface PieceName {
 }
 
 /**
- * Name a piece from the person's point of view, plus where it sits on screen.
- * In a normal photo the person's right eye is on the viewer's left.
- * A mirrored selfie (like our camera preview) flips that.
+ * Name a piece the way people read a face in a picture: the piece on the viewer's left is
+ * the face's RIGHT (右目（向かって左）), and the viewer's right is the face's LEFT.
  */
-export function pieceName(id: PieceId, mirrored: boolean): PieceName {
+export function pieceName(id: PieceId): PieceName {
   const part = PART[id];
   const screen = SCREEN_SIDE[id];
   if (!screen) return { main: [part] };
-  const person = (screen === 'L') !== mirrored ? 'R' : 'L';
+  const person = screen === 'L' ? 'R' : 'L';
   return {
     main: [[...SIDE_RUBY[person]], part],
     note: [['（', ''], ['向', 'む'], ['かって', ''], [...SIDE_RUBY[screen]], ['）', '']],
   };
 }
 
-export function pieceLabel(id: PieceId, mirrored: boolean): string {
-  const n = pieceName(id, mirrored);
+export function pieceLabel(id: PieceId): string {
+  const n = pieceName(id);
   return [...n.main, ...(n.note ?? [])].map(([k]) => k).join('');
 }
 
