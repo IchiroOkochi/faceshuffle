@@ -1,5 +1,7 @@
 export type PieceId =
   | 'face'
+  | 'leftBrow'
+  | 'rightBrow'
   | 'leftEye'
   | 'rightEye'
   | 'nose'
@@ -8,9 +10,11 @@ export type PieceId =
   | 'rightEar'
   | 'hair';
 
-/** Placement order (also the order the player sees them). */
+/** Placement order (also the order the player sees them). Missing pieces are skipped. */
 export const PIECE_ORDER: PieceId[] = [
   'face',
+  'leftBrow',
+  'rightBrow',
   'leftEye',
   'rightEye',
   'nose',
@@ -27,6 +31,8 @@ export const LAYER_ORDER: PieceId[] = [
   'face',
   'hair',
   'nose',
+  'leftBrow',
+  'rightBrow',
   'leftEye',
   'rightEye',
   'mouth',
@@ -34,6 +40,8 @@ export const LAYER_ORDER: PieceId[] = [
 
 export const PIECE_LABEL: Record<PieceId, string> = {
   face: '輪郭',
+  leftBrow: '眉（画面の左）',
+  rightBrow: '眉（画面の右）',
   leftEye: '目（画面の左）',
   rightEye: '目（画面の右）',
   nose: '鼻',
@@ -62,4 +70,5 @@ export interface Piece {
   home: Point;
 }
 
-export type PieceSet = Record<PieceId, Piece>;
+/** Ears and hair may be absent (hidden ears stay part of the face). */
+export type PieceSet = Partial<Record<PieceId, Piece>>;

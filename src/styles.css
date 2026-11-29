@@ -359,3 +359,93 @@ h1 small {
 .toggle {
   align-self: center;
 }
+
+/* ---------- sound toggle & effects ---------- */
+
+.mute {
+  position: fixed;
+  right: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 20;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  background: var(--card);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.puff {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.puff span {
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: puff 0.45s ease-out forwards;
+}
+.puff span:nth-child(even) {
+  background: #ffb703;
+}
+@keyframes puff {
+  from {
+    transform: rotate(var(--a)) translateX(0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: rotate(var(--a)) translateX(46px) scale(0.2);
+    opacity: 0;
+  }
+}
+
+.stage.bounce {
+  animation: bounce 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes bounce {
+  0% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.confetti {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 10;
+}
+.confetti span {
+  position: absolute;
+  top: -20px;
+  border-radius: 2px;
+  animation-name: fall;
+  animation-timing-function: cubic-bezier(0.3, 0.2, 0.6, 1);
+  animation-fill-mode: both;
+  will-change: transform;
+}
+@keyframes fall {
+  from {
+    transform: translate(0, 0) rotate(0);
+  }
+  to {
+    transform: translate(var(--drift), 105vh) rotate(var(--spin));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti,
+  .puff {
+    display: none;
+  }
+}

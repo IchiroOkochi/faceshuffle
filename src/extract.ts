@@ -1,5 +1,4 @@
 import { FaceLandmarker, FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
-import { createDemoPieces } from './demoPieces';
 import type { Piece, PieceId, PieceSet, Point } from './types';
 
 // ---------------------------------------------------------------------------
@@ -107,8 +106,10 @@ const FACE_OVAL = [
   10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149,
   150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
 ];
-const EYE_A = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246, 46, 53, 52, 65, 55, 70, 63, 105, 66, 107];
-const EYE_B = [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466, 276, 283, 282, 295, 285, 300, 293, 334, 296, 336];
+const EYE_A = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246];
+const BROW_A = [46, 53, 52, 65, 55, 70, 63, 105, 66, 107];
+const EYE_B = [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466];
+const BROW_B = [276, 283, 282, 295, 285, 300, 293, 334, 296, 336];
 const NOSE = [
   168, 6, 197, 195, 5, 4, 1, 19, 94, 2, 98, 327, 129, 358, 49, 279, 48, 278, 64, 294, 240, 460, 75, 305, 122, 351, 196,
   419, 3, 248, 236, 456, 198, 420, 131, 360, 102, 331, 219, 439,
@@ -302,7 +303,8 @@ function rgb(r: number, g: number, b: number) {
 }
 
 /**
- * Detect the face in `photo` and split it into eight transparent pieces.
+ * Detect the face in `photo` and split it into transparent pieces.
+ * Ears and hair are only separate pieces when they are actually visible; hidden ears stay part of the face.
  * Throws FaceNotFoundError when no usable face is present.
  */
 export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet> {
@@ -356,40 +358,37 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
     home: { x: (box.x + box.w / 2 - cropX) / S, y: (box.y + box.h / 2 - cropY) / S },
   });
 
-  // Fallback art for parts that can't be found (hidden ears, no hair), aligned to this face.
-  let demo: PieceSet | null = null;
-  const fallback = (id: PieceId, tint: string | null): Piece => {
-    demo ??= createDemoPieces();
-    const d = demo[id];
-    let canvas = d.canvas;
-    if (tint) {
-      canvas = mk(d.canvas.width, d.canvas.height);
-      const c = ctx2d(canvas);
-      c.drawImage(d.canvas, 0, 0);
-      c.globalCompositeOperation = 'source-atop';
-      c.globalAlpha = 0.65;
-      c.fillStyle = tint;
-      c.fillRect(0, 0, canvas.width, canvas.height);
-    }
-    return { ...d, canvas, url: canvas.toDataURL('image/png') };
-  };
-
-  // --- Eyes (with eyebrows), nose, mouth --------------------------------------------------
-  const eyeA = scalePoly(hull(EYE_A.map((i) => lm[i])), 1.3, 1.45);
-  const eyeB = scalePoly(hull(EYE_B.map((i) => lm[i])), 1.3, 1.45);
-  const [eyeL, eyeR] = centroid(eyeA).x < centroid(eyeB).x ? [eyeA, eyeB] : [eyeB, eyeA];
+  // --- Eyebrows, eyes, nose, mouth ---------------------------------------------------------
+  const sideOf = (a: Point[], b: Point[]) => (centroid(a).x < centroid(b).x ? [a, b] : [b, a]);
+  const [browL, browR] = sideOf(
+    scalePoly(hull(BROW_A.map((i) => lm[i])), 1.15, 1.7),
+    scalePoly(hull(BROW_B.map((i) => lm[i])), 1.15, 1.7),
+  );
+  const [eyeL, eyeR] = sideOf(
+    scalePoly(hull(EYE_A.map((i) => lm[i])), 1.45, 2.1),
+    scalePoly(hull(EYE_B.map((i) => lm[i])), 1.45, 2.1),
+  );
   const nosePoly = scalePoly(hull(NOSE.map((i) => lm[i])), 1.2, 1.12);
   const mouthPoly = scalePoly(hull(LIPS.map((i) => lm[i])), 1.3, 1.5);
 
-  const pieces: Partial<PieceSet> = {};
+  const pieces: PieceSet = {};
   const featureMasks: [PieceId, Point[]][] = [
+    ['leftBrow', browL],
+    ['rightBrow', browR],
     ['leftEye', eyeL],
     ['rightEye', eyeR],
     ['nose', nosePoly],
     ['mouth', mouthPoly],
   ];
   for (const [id, poly] of featureMasks) {
-    const r = cut(photo, featherPoly(W, H, poly, blur));
+    const mask = featherPoly(W, H, poly, blur);
+    if (id === 'leftEye' || id === 'rightEye') {
+      // keep the eyebrow out of the eye piece
+      const c = ctx2d(mask);
+      c.globalCompositeOperation = 'destination-out';
+      c.drawImage(featherPoly(W, H, id === 'leftEye' ? browL : browR, blur * 0.5), 0, 0);
+    }
+    const r = cut(photo, mask);
     if (!r) throw new FaceNotFoundError();
     pieces[id] = toPiece(id, r.canvas, r.box);
   }
@@ -405,14 +404,68 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const i = y * W + x;
-        forehead[i] = smoothstep(0.4, 0.7, faceSkin[i]) * (1 - smoothstep(0.3, 0.6, hair[i]));
+        forehead[i] = smoothstep(0.35, 0.65, faceSkin[i]) * (1 - smoothstep(0.55, 0.85, hair[i]));
+      }
+    }
+    // Grow the forehead a little so it tucks under the hair (no see-through seam at the hairline).
+    // The grown part lands on hair pixels, which are holes and get filled with skin.
+    const r = Math.max(2, Math.round(fw * 0.025));
+    const tmp = new Float32Array(W * H);
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        let m = 0;
+        for (let k = Math.max(x0, x - r); k <= Math.min(x1, x + r); k++) m = Math.max(m, forehead[y * W + k]);
+        tmp[y * W + x] = m;
+      }
+    }
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        let m = 0;
+        for (let k = Math.max(y0, y - r); k <= Math.min(y1, y + r); k++) m = Math.max(m, tmp[k * W + x]);
+        forehead[y * W + x] = m;
       }
     }
   }
+  const ovalAlphaAt = (k: number) => alphaOf(featherPoly(W, H, scalePoly(oval, k), blur));
+  const ovalWide = ovalAlphaAt(1.02);
+
+  // --- Ears: skin outside the face, beside the cheeks --------------------------------------
+  // A visible ear becomes its own piece; otherwise whatever is there stays attached to the face.
+  const earExtra = new Float32Array(W * H);
+  const sides: [PieceId, Point][] = lm[SIDE_A].x < lm[SIDE_B].x
+    ? [['leftEar', lm[SIDE_A]], ['rightEar', lm[SIDE_B]]]
+    : [['leftEar', lm[SIDE_B]], ['rightEar', lm[SIDE_A]]];
+  for (const [id, p] of sides) {
+    const isLeft = id === 'leftEar';
+    const x0 = Math.max(0, Math.floor(isLeft ? p.x - fw * 0.32 : p.x - fw * 0.04));
+    const x1 = Math.min(W - 1, Math.ceil(isLeft ? p.x + fw * 0.04 : p.x + fw * 0.32));
+    const y0 = Math.max(0, Math.floor(p.y - fh * 0.3));
+    const y1 = Math.min(H - 1, Math.ceil(p.y + fh * 0.22));
+    const a = new Float32Array(W * H);
+    let area = 0;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const i = y * W + x;
+        const v =
+          smoothstep(0.35, 0.7, Math.max(faceSkin[i], bodySkin[i])) *
+          (1 - smoothstep(0.3, 0.6, hair[i])) *
+          (1 - Math.max(ovalWide[i] / 255, forehead[i]));
+        a[i] = v;
+        area += v;
+      }
+    }
+    const r = area > fw * fh * 0.006 ? cut(photo, maskFromFloat(W, H, a)) : null;
+    if (r && r.box.h > fh * 0.12) {
+      pieces[id] = toPiece(id, r.canvas, r.box);
+    } else {
+      for (let i = 0; i < a.length; i++) if (a[i] > earExtra[i]) earExtra[i] = a[i];
+    }
+  }
+
   const regionMask = (ovalScale: number) => {
-    const o = alphaOf(featherPoly(W, H, scalePoly(oval, ovalScale), blur));
+    const o = ovalAlphaAt(ovalScale);
     const f = new Float32Array(W * H);
-    for (let i = 0; i < f.length; i++) f[i] = Math.max(o[i] / 255, forehead[i]);
+    for (let i = 0; i < f.length; i++) f[i] = Math.max(o[i] / 255, forehead[i], earExtra[i]);
     return maskFromFloat(W, H, f);
   };
   const faceMask = regionMask(1.02);
@@ -422,8 +475,10 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
   {
     const c = ctx2d(holes);
     const grow: Record<string, [number, number]> = {
-      leftEye: [1.18, 1.25],
-      rightEye: [1.18, 1.25],
+      leftBrow: [1.15, 1.4],
+      rightBrow: [1.15, 1.4],
+      leftEye: [1.15, 1.2],
+      rightEye: [1.15, 1.2],
       nose: [1.3, 1.12],
       mouth: [1.25, 1.45],
     };
@@ -458,7 +513,7 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
 
   {
     // Work only in the face's neighbourhood for speed.
-    const pad = Math.round(fw * 0.1);
+    const pad = Math.round(fw * 0.36);
     const bx = Math.max(0, Math.floor(fx0) - pad);
     const by = Math.max(0, Math.floor(fy0 - fh * 0.45));
     const bw = Math.min(W, Math.ceil(fx1) + pad) - bx;
@@ -499,38 +554,6 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
     pieces.face = toPiece('face', out, { x: box.x + bx, y: box.y + by, w: box.w, h: box.h });
   }
 
-  // --- Ears: skin outside the face, beside the cheeks --------------------------------------
-  const ovalWide = faceAlpha;
-  const sides: [PieceId, Point][] = lm[SIDE_A].x < lm[SIDE_B].x
-    ? [['leftEar', lm[SIDE_A]], ['rightEar', lm[SIDE_B]]]
-    : [['leftEar', lm[SIDE_B]], ['rightEar', lm[SIDE_A]]];
-  for (const [id, p] of sides) {
-    const isLeft = id === 'leftEar';
-    const x0 = Math.max(0, Math.floor(isLeft ? p.x - fw * 0.32 : p.x - fw * 0.04));
-    const x1 = Math.min(W - 1, Math.ceil(isLeft ? p.x + fw * 0.04 : p.x + fw * 0.32));
-    const y0 = Math.max(0, Math.floor(p.y - fh * 0.3));
-    const y1 = Math.min(H - 1, Math.ceil(p.y + fh * 0.22));
-    const a = new Float32Array(W * H);
-    let area = 0;
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        const i = y * W + x;
-        const v =
-          smoothstep(0.35, 0.7, Math.max(faceSkin[i], bodySkin[i])) *
-          (1 - smoothstep(0.3, 0.6, hair[i])) *
-          (1 - ovalWide[i] / 255);
-        a[i] = v;
-        area += v;
-      }
-    }
-    let piece: Piece | null = null;
-    if (area > fw * fh * 0.008) {
-      const r = cut(photo, maskFromFloat(W, H, a));
-      if (r) piece = toPiece(id, r.canvas, r.box);
-    }
-    pieces[id] = piece ?? fallbackAt(fallback(id, skin), isLeft ? p.x - fw * 0.05 : p.x + fw * 0.05, p.y - fh * 0.03);
-  }
-
   // --- Hair ------------------------------------------------------------------------------
   {
     const a = new Float32Array(W * H);
@@ -540,18 +563,12 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
       a[i] = v;
       area += v;
     }
-    let piece: Piece | null = null;
+    // No visible hair (e.g. shaved head) simply means no hair piece.
     if (area > fw * fh * 0.03) {
       const r = cut(photo, maskFromFloat(W, H, a));
-      if (r) piece = toPiece('hair', r.canvas, r.box);
+      if (r) pieces.hair = toPiece('hair', r.canvas, r.box);
     }
-    pieces.hair = piece ?? fallbackAt(fallback('hair', null), faceCx, fy0 + fh * 0.05);
   }
 
-  return pieces as PieceSet;
-
-  /** Re-home a fallback piece at a source-image position. */
-  function fallbackAt(p: Piece, sx: number, sy: number): Piece {
-    return { ...p, home: { x: (sx - cropX) / S, y: (sy - cropY) / S } };
-  }
+  return pieces;
 }

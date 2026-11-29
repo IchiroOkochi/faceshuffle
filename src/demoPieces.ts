@@ -24,35 +24,43 @@ function makePiece(
   return { id, canvas, url: canvas.toDataURL('image/png'), w, h, home };
 }
 
+function brow(ctx: CanvasRenderingContext2D, W: number, H: number, flip: boolean) {
+  ctx.save();
+  if (flip) {
+    ctx.translate(W, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = H * 0.32;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.12, H * 0.8);
+  ctx.quadraticCurveTo(W * 0.5, H * 0.05, W * 0.9, H * 0.55);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function eye(ctx: CanvasRenderingContext2D, W: number, H: number, flip: boolean) {
   ctx.save();
   if (flip) {
     ctx.translate(W, 0);
     ctx.scale(-1, 1);
   }
-  // brow
-  ctx.strokeStyle = LINE;
-  ctx.lineWidth = H * 0.09;
-  ctx.beginPath();
-  ctx.moveTo(W * 0.15, H * 0.3);
-  ctx.quadraticCurveTo(W * 0.5, H * 0.08, W * 0.88, H * 0.24);
-  ctx.stroke();
   // white
   ctx.fillStyle = '#fff';
   ctx.strokeStyle = LINE;
-  ctx.lineWidth = H * 0.05;
+  ctx.lineWidth = H * 0.08;
   ctx.beginPath();
-  ctx.ellipse(W * 0.5, H * 0.66, W * 0.36, H * 0.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(W * 0.5, H * 0.5, W * 0.4, H * 0.36, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
   // iris
   ctx.fillStyle = '#3b2416';
   ctx.beginPath();
-  ctx.arc(W * 0.52, H * 0.66, H * 0.17, 0, Math.PI * 2);
+  ctx.arc(W * 0.52, H * 0.5, H * 0.3, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#fff';
   ctx.beginPath();
-  ctx.arc(W * 0.57, H * 0.6, H * 0.05, 0, Math.PI * 2);
+  ctx.arc(W * 0.58, H * 0.4, H * 0.09, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
@@ -91,8 +99,10 @@ export function createDemoPieces(): PieceSet {
         ctx.fill();
       }
     }),
-    leftEye: makePiece('leftEye', 0.12, 0.1, { x: 0.42, y: 0.5 }, (c, W, H) => eye(c, W, H, false)),
-    rightEye: makePiece('rightEye', 0.12, 0.1, { x: 0.58, y: 0.5 }, (c, W, H) => eye(c, W, H, true)),
+    leftBrow: makePiece('leftBrow', 0.1, 0.035, { x: 0.42, y: 0.47 }, (c, W, H) => brow(c, W, H, false)),
+    rightBrow: makePiece('rightBrow', 0.1, 0.035, { x: 0.58, y: 0.47 }, (c, W, H) => brow(c, W, H, true)),
+    leftEye: makePiece('leftEye', 0.1, 0.055, { x: 0.42, y: 0.515 }, (c, W, H) => eye(c, W, H, false)),
+    rightEye: makePiece('rightEye', 0.1, 0.055, { x: 0.58, y: 0.515 }, (c, W, H) => eye(c, W, H, true)),
     nose: makePiece('nose', 0.07, 0.1, { x: 0.5, y: 0.59 }, (ctx, W, H) => {
       ctx.strokeStyle = SKIN_SHADE;
       ctx.lineWidth = W * 0.1;

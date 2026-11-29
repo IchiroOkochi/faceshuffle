@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createDemoPieces } from './demoPieces';
 import { extractPieces, FaceNotFoundError, loadModels, prepareImage } from './extract';
-import { LAYER_ORDER, PIECE_LABEL, PIECE_ORDER, type PieceId, type PieceSet, type Point } from './types';
+import { buzz, isMuted, setMuted, sfx, startBgm, stopBgm, unlockAudio } from './sound';
+import { LAYER_ORDER, PIECE_LABEL, PIECE_ORDER, type Piece, type PieceId, type PieceSet, type Point } from './types';
 
 type Positions = Partial<Record<PieceId, Point>>;
 
@@ -20,6 +21,10 @@ export default function App() {
   // Warm up the AI models in the background so processing feels quick.
   useEffect(() => {
     loadModels().catch(() => {});
+    // Audio can only start after a user gesture (iOS).
+    const unlock = () => unlockAudio();
+    window.addEventListener('pointerdown', unlock, { capture: true });
+    return () => window.removeEventListener('pointerdown', unlock, { capture: true });
   }, []);
 
   const process = useCallback(async (source: Blob | HTMLCanvasElement) => {
@@ -48,6 +53,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <MuteButton />
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
       <input ref={captureRef} type="file" accept="image/*" capture="user" hidden onChange={onFile} />
 
@@ -91,6 +97,24 @@ export default function App() {
 
 // ---------------------------------------------------------------------------
 
+function MuteButton() {
+  const [m, setM] = useState(isMuted());
+  return (
+    <button
+      className="mute"
+      aria-label={m ? '音をオンにする' : '音をオフにする'}
+      onClick={() => {
+        setMuted(!m);
+        setM(!m);
+      }}
+    >
+      {m ? '🔇' : '🔊'}
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
 function Home(props: { error?: string; onCamera: () => void; onPick: () => void; onDemo: () => void }) {
   const canShareLink = typeof navigator.share === 'function';
   return (
@@ -120,7 +144,7 @@ function Home(props: { error?: string; onCamera: () => void; onPick: () => void;
       <ol className="howto">
         <li>正面を向いた顔写真を撮る</li>
         <li>パーツが1つずつ出てくるので、好きな場所に置く（置いたパーツは消えます）</li>
-        <li>8つ置いたら、全部いっせいに登場！</li>
+        <li>全部置いたら、いっせいに登場！</li>
       </ol>
       <p className="note">
         写真はこの端末の中だけで処理され、どこにもアップロードされません。本人や許可をもらった人の写真で遊んでください。
@@ -219,7 +243,7 @@ function Processing() {
 // ---------------------------------------------------------------------------
 
 function PieceImg(props: {
-  piece: PieceSet[PieceId];
+  piece: Piece;
   pos: Point;
   className?: string;
   style?: React.CSSProperties;
@@ -254,9 +278,16 @@ function Placement(props: { pieces: PieceSet; onDone: (p: Positions) => void; on
   const stageRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; dx: number; dy: number } | null>(null);
 
-  const id = PIECE_ORDER[step];
-  const piece = props.pieces[id];
-  const isLast = step === PIECE_ORDER.length - 1;
+  const [puff, setPuff] = useState<{ x: number; y: number; key: number } | null>(null);
+  const order = PIECE_ORDER.filter((p) => props.pieces[p]);
+  const id = order[step];
+  const piece = props.pieces[id]!;
+  const isLast = step === order.length - 1;
+
+  useEffect(() => {
+    startBgm();
+    return () => stopBgm();
+  }, []);
 
   const toStage = (e: React.PointerEvent) => {
     const r = stageRef.current!.getBoundingClientRect();
@@ -270,6 +301,7 @@ function Placement(props: { pieces: PieceSet; onDone: (p: Positions) => void; on
     const onPiece = e.target instanceof HTMLImageElement;
     drag.current = { id: e.pointerId, dx: onPiece ? pos.x - p.x : 0, dy: onPiece ? pos.y - p.y : 0 };
     stageRef.current!.setPointerCapture(e.pointerId);
+    sfx.tap();
     if (!onPiece) {
       setPos(clamp(p));
       setMoved(true);
@@ -288,11 +320,14 @@ function Placement(props: { pieces: PieceSet; onDone: (p: Positions) => void; on
 
   const next = () => {
     const all = { ...saved, [id]: pos };
+    sfx.place();
+    buzz(12);
     if (isLast) {
       props.onDone(all);
       return;
     }
     setSaved(all);
+    setPuff({ ...pos, key: step });
     setStep(step + 1);
     setPos(START);
     setMoved(false);
@@ -305,12 +340,12 @@ function Placement(props: { pieces: PieceSet; onDone: (p: Positions) => void; on
           やめる
         </button>
         <div className="progress">
-          {PIECE_ORDER.map((p, i) => (
+          {order.map((p, i) => (
             <span key={p} className={i < step ? 'dot done' : i === step ? 'dot now' : 'dot'} />
           ))}
         </div>
         <span className="count">
-          {step + 1}/{PIECE_ORDER.length}
+          {step + 1}/{order.length}
         </span>
       </header>
       <h2 className="piece-title">
@@ -325,6 +360,7 @@ function Placement(props: { pieces: PieceSet; onDone: (p: Positions) => void; on
         onPointerCancel={onUp}
       >
         <PieceImg key={id} piece={piece} pos={pos} className="active" />
+        {puff && <Puff key={puff.key} x={puff.x} y={puff.y} />}
       </div>
       <p className="hint">{moved ? 'ここでいい？' : 'ドラッグ（またはタップ）して好きな場所へ'}</p>
       <button className="btn primary wide" onClick={next}>
@@ -351,6 +387,7 @@ function renderComposite(pieces: PieceSet, positions: Positions, size = 1080): H
   ctx.imageSmoothingQuality = 'high';
   for (const id of LAYER_ORDER) {
     const p = pieces[id];
+    if (!p) continue;
     const pos = positions[id] ?? p.home;
     ctx.drawImage(p.canvas, (pos.x - p.w / 2) * size, (pos.y - p.h / 2) * size, p.w * size, p.h * size);
   }
@@ -371,9 +408,14 @@ function Reveal(props: { pieces: PieceSet; positions: Positions; onReplay: () =>
   const [file, setFile] = useState<File | null>(null);
 
   useEffect(() => {
-    if (count <= 0) return;
-    const t = setTimeout(() => setCount(count - 1), 700);
-    return () => clearTimeout(t);
+    if (count === 3) sfx.drumroll(2.1);
+    if (count > 0) {
+      sfx.tick(count);
+      const t = setTimeout(() => setCount(count - 1), 700);
+      return () => clearTimeout(t);
+    }
+    sfx.fanfare();
+    buzz([30, 40, 60]);
   }, [count]);
 
   useEffect(() => {
@@ -408,13 +450,14 @@ function Reveal(props: { pieces: PieceSet; positions: Positions; onReplay: () =>
   return (
     <main className="reveal">
       <h2 className="piece-title">{shown ? (answer ? '正解はこちら' : 'できあがり！') : 'いっせいに…'}</h2>
-      <div className="stage">
+      {shown && <Confetti />}
+      <div className={shown ? 'stage bounce' : 'stage'}>
         {shown &&
-          LAYER_ORDER.map((id, i) => (
+          LAYER_ORDER.filter((id) => props.pieces[id]).map((id, i) => (
             <PieceImg
               key={id}
-              piece={props.pieces[id]}
-              pos={answer ? props.pieces[id].home : (props.positions[id] ?? props.pieces[id].home)}
+              piece={props.pieces[id]!}
+              pos={answer ? props.pieces[id]!.home : (props.positions[id] ?? props.pieces[id]!.home)}
               className="revealed"
               style={{ animationDelay: `${i * 0.04}s` }}
             />
@@ -423,7 +466,10 @@ function Reveal(props: { pieces: PieceSet; positions: Positions; onReplay: () =>
       </div>
       {shown && (
         <div className="buttons">
-          <button className="btn small toggle" onClick={() => setAnswer(!answer)}>
+          <button className="btn small toggle" onClick={() => {
+              sfx.whoosh();
+              setAnswer(!answer);
+            }}>
             {answer ? '😂 自分の作品に戻す' : '🙂 正解を見る'}
           </button>
           <div className="row">
@@ -447,5 +493,61 @@ function Reveal(props: { pieces: PieceSet; positions: Positions; onReplay: () =>
         </div>
       )}
     </main>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Small effects
+
+function Puff(props: { x: number; y: number }) {
+  return (
+    <div className="puff" style={{ left: `${props.x * 100}%`, top: `${props.y * 100}%` }}>
+      {Array.from({ length: 8 }, (_, i) => (
+        <span key={i} style={{ '--a': `${i * 45}deg` } as React.CSSProperties} />
+      ))}
+    </div>
+  );
+}
+
+const CONFETTI_COLORS = ['#ff5a3c', '#ffb703', '#3a86ff', '#8ac926', '#ff70a6', '#ffd166'];
+
+function Confetti() {
+  const [bits] = useState(() =>
+    Array.from({ length: 70 }, (_, i) => ({
+      left: Math.random() * 100,
+      delay: Math.random() * 0.5,
+      dur: 1.8 + Math.random() * 1.6,
+      drift: (Math.random() - 0.5) * 160,
+      spin: (Math.random() < 0.5 ? -1 : 1) * (360 + Math.random() * 720),
+      color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+      w: 6 + Math.random() * 6,
+    })),
+  );
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setDone(true), 4000);
+    return () => clearTimeout(t);
+  }, []);
+  if (done) return null;
+  return (
+    <div className="confetti" aria-hidden>
+      {bits.map((b, i) => (
+        <span
+          key={i}
+          style={
+            {
+              left: `${b.left}%`,
+              width: b.w,
+              height: b.w * 0.45,
+              background: b.color,
+              animationDelay: `${b.delay}s`,
+              animationDuration: `${b.dur}s`,
+              '--drift': `${b.drift}px`,
+              '--spin': `${b.spin}deg`,
+            } as React.CSSProperties
+          }
+        />
+      ))}
+    </div>
   );
 }
