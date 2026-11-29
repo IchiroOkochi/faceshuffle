@@ -449,3 +449,274 @@ h1 small {
     display: none;
   }
 }
+
+/* ---------- icons ---------- */
+
+.btn,
+.link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.icon {
+  flex: none;
+}
+.mute {
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+.logo {
+  display: block;
+  margin: 0 auto;
+  font-size: initial;
+}
+
+/* ---------- how to play ---------- */
+
+.howto-section {
+  width: 100%;
+  margin-top: 18px;
+}
+.howto-section h2 {
+  font-size: 20px;
+  margin: 0 0 10px;
+  text-align: center;
+}
+.howto-cards {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 4px 4px 12px;
+  margin: 0 -12px;
+  padding-left: 16px;
+  padding-right: 16px;
+  scrollbar-width: none;
+}
+.howto-cards::-webkit-scrollbar {
+  display: none;
+}
+.howto-card {
+  flex: 0 0 176px;
+  scroll-snap-align: center;
+  background: var(--card);
+  border: 2px solid var(--line);
+  border-radius: 20px;
+  padding: 12px;
+  text-align: left;
+}
+.howto-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  margin: 10px 0 4px;
+}
+.howto-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+}
+.swipe-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* phone-screen miniature */
+.mini-phone {
+  position: relative;
+  height: 210px;
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px;
+  overflow: hidden;
+}
+.mini-label {
+  font-size: 11px;
+  font-weight: 700;
+}
+.mini-stage {
+  position: relative;
+  width: 118px;
+  aspect-ratio: 1;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.mini-zoom {
+  position: absolute;
+  inset: 0;
+  transform: scale(1.45) translateY(-4%);
+}
+.mini-btn {
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--accent);
+  border: 1.5px solid var(--ink);
+  border-radius: 99px;
+  padding: 3px 16px;
+}
+.mini-btn.ghost {
+  background: var(--card);
+  color: var(--ink);
+}
+.mini-btn.pulse {
+  animation: mini-pulse 3s ease-in-out infinite;
+}
+
+.camera-mini {
+  background: #222;
+}
+.mini-viewfinder {
+  position: relative;
+}
+.mini-stage.dark {
+  width: 124px;
+  aspect-ratio: 3 / 4;
+  background: #5b6b7a;
+  border: none;
+}
+.mini-stage.dark .mini-zoom {
+  transform: scale(1.12) translateY(3%);
+}
+.mini-stage.wide .mini-zoom {
+  transform: scale(1.15);
+}
+.mini-stage.close .mini-zoom {
+  transform: scale(2.1) translateY(-6%);
+}
+.mini-guide {
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  top: 16%;
+  bottom: 22%;
+  border: 2px dashed rgba(255, 255, 255, 0.8);
+  border-radius: 50% / 45%;
+}
+.mini-shutter {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 3px solid #fff;
+}
+
+.drag-demo {
+  position: absolute;
+  inset: 0;
+  animation: mini-drag 3.2s ease-in-out infinite;
+}
+.finger-at {
+  position: absolute;
+}
+.finger {
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(59, 36, 22, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 2px rgba(59, 36, 22, 0.15);
+}
+@keyframes mini-drag {
+  0%,
+  10% {
+    transform: translate(0, 0);
+  }
+  45%,
+  60% {
+    transform: translate(-22%, -24%);
+  }
+  90%,
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+.vanish-old {
+  animation: mini-vanish 3s ease-in-out infinite;
+}
+.vanish-new {
+  animation: mini-appear 3s ease-in-out infinite;
+}
+@keyframes mini-vanish {
+  0%,
+  45% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  60%,
+  100% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes mini-appear {
+  0%,
+  62% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  75%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes mini-pulse {
+  0%,
+  35%,
+  65%,
+  100% {
+    transform: scale(1);
+  }
+  48% {
+    transform: scale(0.88);
+  }
+}
+
+.mini-confetti {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, #ff5a3c 1.5px, transparent 2px),
+    radial-gradient(circle, #ffb703 1.5px, transparent 2px), radial-gradient(circle, #3a86ff 1.5px, transparent 2px);
+  background-size: 23px 29px, 31px 19px, 17px 37px;
+  background-position: 0 0, 7px 11px, 13px 5px;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drag-demo,
+  .vanish-old,
+  .vanish-new,
+  .mini-btn.pulse {
+    animation: none;
+  }
+}

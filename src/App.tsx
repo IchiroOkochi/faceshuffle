@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createDemoPieces } from './demoPieces';
+import { HowTo } from './howto';
+import { Icon, Logo } from './icons';
 import { extractPieces, FaceNotFoundError, loadModels, prepareImage } from './extract';
 import { buzz, isMuted, setMuted, sfx, startBgm, stopBgm, unlockAudio } from './sound';
 import { LAYER_ORDER, PIECE_LABEL, PIECE_ORDER, type Piece, type PieceId, type PieceSet, type Point } from './types';
@@ -18,7 +20,7 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement>(null);
   const captureRef = useRef<HTMLInputElement>(null);
 
-  // Warm up the AI models in the background so processing feels quick.
+  // Warm up the face models in the background so processing feels quick.
   useEffect(() => {
     loadModels().catch(() => {});
     // Audio can only start after a user gesture (iOS).
@@ -108,7 +110,7 @@ function MuteButton() {
         setM(!m);
       }}
     >
-      {m ? '🔇' : '🔊'}
+      <Icon name={m ? 'mute' : 'volume'} />
     </button>
   );
 }
@@ -119,42 +121,42 @@ function Home(props: { error?: string; onCamera: () => void; onPick: () => void;
   const canShareLink = typeof navigator.share === 'function';
   return (
     <main className="home">
-      <div className="logo">🎭</div>
+      <Logo />
       <h1>
         FaceShuffle
-        <small>AI福笑い</small>
+        <small>ふくわらい</small>
       </h1>
       <p className="lead">
-        顔写真をAIがパーツに分解。
+        顔写真がバラバラのパーツに。
         <br />
         見えないまま並べて、最後に答え合わせ！
       </p>
       {props.error && <p className="error">{props.error}</p>}
       <div className="buttons">
         <button className="btn primary" onClick={props.onCamera}>
-          📷 カメラで撮る
+          <Icon name="camera" />
+          カメラで撮る
         </button>
         <button className="btn" onClick={props.onPick}>
-          🖼️ 写真を選ぶ
+          <Icon name="image" />
+          写真を選ぶ
         </button>
         <button className="btn ghost" onClick={props.onDemo}>
-          🎨 イラストで試す
+          <Icon name="sparkle" />
+          イラストで試す
         </button>
       </div>
-      <ol className="howto">
-        <li>正面を向いた顔写真を撮る</li>
-        <li>パーツが1つずつ出てくるので、好きな場所に置く（置いたパーツは消えます）</li>
-        <li>全部置いたら、いっせいに登場！</li>
-      </ol>
+      <HowTo />
       <p className="note">
         写真はこの端末の中だけで処理され、どこにもアップロードされません。本人や許可をもらった人の写真で遊んでください。
       </p>
       {canShareLink && (
         <button
           className="link"
-          onClick={() => navigator.share({ title: 'FaceShuffle — AI福笑い', url: location.href }).catch(() => {})}
+          onClick={() => navigator.share({ title: 'FaceShuffle — ふくわらい', url: location.href }).catch(() => {})}
         >
-          🔗 このゲームを友達に送る
+          <Icon name="link" size={18} />
+          このゲームを友達に送る
         </button>
       )}
     </main>
@@ -219,6 +221,7 @@ function Camera(props: { onCapture: (c: HTMLCanvasElement) => void; onCancel: ()
       <p className="hint">顔を枠に合わせて、正面を向いてください</p>
       <div className="camera-bar">
         <button className="btn small ghost" onClick={props.onCancel}>
+          <Icon name="back" size={18} />
           戻る
         </button>
         <button className="shutter" onClick={shoot} disabled={!ready} aria-label="撮影" />
@@ -234,8 +237,8 @@ function Processing() {
   return (
     <main className="processing">
       <div className="spinner" />
-      <p>AIが顔をパーツに分解中…</p>
-      <p className="note">初回はAIモデルの読み込みに少し時間がかかります</p>
+      <p>顔をパーツに分けています…</p>
+      <p className="note">はじめての時は、準備に少し時間がかかります</p>
     </main>
   );
 }
@@ -364,7 +367,17 @@ function Placement(props: { pieces: PieceSet; onDone: (p: Positions) => void; on
       </div>
       <p className="hint">{moved ? 'ここでいい？' : 'ドラッグ（またはタップ）して好きな場所へ'}</p>
       <button className="btn primary wide" onClick={next}>
-        {isLast ? '🎉 答え合わせ！' : '次へ →'}
+        {isLast ? (
+          <>
+            <Icon name="sparkle" />
+            答え合わせ！
+          </>
+        ) : (
+          <>
+            次へ
+            <Icon name="arrowRight" />
+          </>
+        )}
       </button>
     </main>
   );
@@ -394,7 +407,7 @@ function renderComposite(pieces: PieceSet, positions: Positions, size = 1080): H
   ctx.fillStyle = 'rgba(80,50,30,0.45)';
   ctx.font = `600 ${size * 0.026}px system-ui, sans-serif`;
   ctx.textAlign = 'right';
-  ctx.fillText('FaceShuffle 🎭', size * 0.97, size * 0.965);
+  ctx.fillText('FaceShuffle', size * 0.97, size * 0.965);
   return c;
 }
 
@@ -440,7 +453,7 @@ function Reveal(props: { pieces: PieceSet; positions: Positions; onReplay: () =>
   const share = async () => {
     if (!file) return;
     try {
-      await navigator.share({ files: [file], title: 'FaceShuffle — AI福笑い' });
+      await navigator.share({ files: [file], title: 'FaceShuffle — ふくわらい' });
     } catch (e) {
       if ((e as Error).name !== 'AbortError') save();
     }
@@ -470,24 +483,29 @@ function Reveal(props: { pieces: PieceSet; positions: Positions; onReplay: () =>
               sfx.whoosh();
               setAnswer(!answer);
             }}>
-            {answer ? '😂 自分の作品に戻す' : '🙂 正解を見る'}
+            <Icon name={answer ? 'shuffle' : 'eye'} size={18} />
+            {answer ? '自分の作品に戻す' : '正解を見る'}
           </button>
           <div className="row">
             {canShareFile && (
               <button className="btn primary" onClick={share}>
-                📤 シェア
+                <Icon name="share" />
+                シェア
               </button>
             )}
             <button className={canShareFile ? 'btn' : 'btn primary'} onClick={save} disabled={!file}>
-              💾 画像を保存
+              <Icon name="download" />
+              画像を保存
             </button>
           </div>
           <div className="row">
             <button className="btn ghost" onClick={props.onReplay}>
-              🔁 もう一回
+              <Icon name="replay" />
+              もう一回
             </button>
             <button className="btn ghost" onClick={props.onNew}>
-              📷 別の写真で
+              <Icon name="camera" />
+              別の写真で
             </button>
           </div>
         </div>
