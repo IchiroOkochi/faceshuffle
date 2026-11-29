@@ -298,6 +298,42 @@ function cut(src: HTMLCanvasElement, mask: HTMLCanvasElement): { canvas: HTMLCan
   return { canvas: c, box };
 }
 
+/** How much darker (25th percentile) the brow must be than the skin above it (median). */
+const BROW_CONTRAST = 0.15;
+
+function inPoly(x: number, y: number, poly: Point[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/** Sorted luminance of pixels inside `poly` shifted vertically by `dy`. */
+function sampleLum(
+  px: Uint8ClampedArray,
+  W: number,
+  H: number,
+  poly: Point[],
+  dy: number,
+  keep: (i: number) => boolean,
+): number[] {
+  const xs = poly.map((p) => p.x);
+  const ys = poly.map((p) => p.y + dy);
+  const out: number[] = [];
+  for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= Math.min(H - 1, Math.ceil(Math.max(...ys))); y++) {
+    for (let x = Math.max(0, Math.floor(Math.min(...xs))); x <= Math.min(W - 1, Math.ceil(Math.max(...xs))); x++) {
+      if (!inPoly(x + 0.5, y + 0.5 - dy, poly)) continue;
+      const i = y * W + x;
+      if (!keep(i)) continue;
+      out.push(0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]);
+    }
+  }
+  return out.sort((a, b) => a - b);
+}
+
 function rgb(r: number, g: number, b: number) {
   return `rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`;
 }
@@ -360,10 +396,9 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
 
   // --- Eyebrows, eyes, nose, mouth ---------------------------------------------------------
   const sideOf = (a: Point[], b: Point[]) => (centroid(a).x < centroid(b).x ? [a, b] : [b, a]);
-  const [browL, browR] = sideOf(
-    scalePoly(hull(BROW_A.map((i) => lm[i])), 1.15, 1.7),
-    scalePoly(hull(BROW_B.map((i) => lm[i])), 1.15, 1.7),
-  );
+  const [browCoreL, browCoreR] = sideOf(hull(BROW_A.map((i) => lm[i])), hull(BROW_B.map((i) => lm[i])));
+  const browL = scalePoly(browCoreL, 1.15, 1.7);
+  const browR = scalePoly(browCoreR, 1.15, 1.7);
   const [eyeL, eyeR] = sideOf(
     scalePoly(hull(EYE_A.map((i) => lm[i])), 1.45, 2.1),
     scalePoly(hull(EYE_B.map((i) => lm[i])), 1.45, 2.1),
@@ -380,7 +415,25 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
     ['nose', nosePoly],
     ['mouth', mouthPoly],
   ];
+  // Eyebrows are placed from the face shape, so they'd exist even when shaved off.
+  // Only keep a brow piece when the brow area is clearly darker than the skin above it.
+  const px = ctx2d(photo).getImageData(0, 0, W, H).data;
+  const browPresent = (core: Point[], id: PieceId) => {
+    const ys = core.map((p) => p.y);
+    const h = Math.max(...ys) - Math.min(...ys);
+    const inside = sampleLum(px, W, H, core, 0, () => true);
+    const above = sampleLum(px, W, H, core, -h * 1.6, (i) => hair[i] < 0.3 && faceSkin[i] > 0.5);
+    if (inside.length < 20 || above.length < 20) return true; // can't tell: keep it
+    const ref = above[Math.floor(above.length * 0.5)];
+    const dark = inside[Math.floor(inside.length * 0.25)];
+    const contrast = (ref - dark) / Math.max(1, ref);
+    console.debug('[faceshuffle] brow contrast', id, contrast.toFixed(3));
+    return contrast > BROW_CONTRAST;
+  };
+  const hasBrow = { leftBrow: browPresent(browCoreL, 'leftBrow'), rightBrow: browPresent(browCoreR, 'rightBrow') };
+
   for (const [id, poly] of featureMasks) {
+    if ((id === 'leftBrow' || id === 'rightBrow') && !hasBrow[id]) continue;
     const mask = featherPoly(W, H, poly, blur);
     if (id === 'leftEye' || id === 'rightEye') {
       // keep the eyebrow out of the eye piece
@@ -399,7 +452,7 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
   {
     const x0 = Math.max(0, Math.floor(fx0 + fw * 0.04));
     const x1 = Math.min(W - 1, Math.ceil(fx1 - fw * 0.04));
-    const y0 = Math.max(0, Math.floor(fy0 - fh * 0.45));
+    const y0 = Math.max(0, Math.floor(fy0 - fh * 0.75));
     const y1 = Math.min(H - 1, Math.ceil(faceCy));
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
@@ -496,7 +549,6 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
   const holeAlpha = alphaOf(holes);
 
   // Average skin color from clean face pixels
-  const px = ctx2d(photo).getImageData(0, 0, W, H).data;
   let sr = 0;
   let sg = 0;
   let sb = 0;
@@ -515,7 +567,7 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
     // Work only in the face's neighbourhood for speed.
     const pad = Math.round(fw * 0.36);
     const bx = Math.max(0, Math.floor(fx0) - pad);
-    const by = Math.max(0, Math.floor(fy0 - fh * 0.45));
+    const by = Math.max(0, Math.floor(fy0 - fh * 0.75));
     const bw = Math.min(W, Math.ceil(fx1) + pad) - bx;
     const bh = Math.min(H, Math.ceil(fy1) + pad) - by;
     const holed = mk(bw, bh);
