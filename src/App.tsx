@@ -4,7 +4,7 @@ import { HowTo } from './howto';
 import { Icon, Logo } from './icons';
 import { extractPieces, FaceNotFoundError, loadModels, prepareImage } from './extract';
 import { buzz, isMuted, setMuted, sfx, startBgm, stopBgm, unlockAudio } from './sound';
-import { LAYER_ORDER, PIECE_LABEL, PIECE_ORDER, type Piece, type PieceId, type PieceSet, type Point } from './types';
+import { LAYER_ORDER, PIECE_LABEL, PIECE_ORDER, PIECE_RUBY, type RubyText, type Piece, type PieceId, type PieceSet, type Point } from './types';
 
 type Positions = Partial<Record<PieceId, Point>>;
 
@@ -352,7 +352,10 @@ function Placement(props: { pieces: PieceSet; onDone: (p: Positions) => void; on
         </span>
       </header>
       <h2 className="piece-title">
-        <span>{PIECE_LABEL[id]}</span>を置こう
+        <span>
+          <Ruby text={PIECE_RUBY[id]} />
+        </span>
+        を<Ruby text={[['置', 'お']]} />こう
       </h2>
       <div
         className="stage"
@@ -380,6 +383,19 @@ function Placement(props: { pieces: PieceSet; onDone: (p: Positions) => void; on
         )}
       </button>
     </main>
+  );
+}
+
+function Ruby({ text }: { text: RubyText }) {
+  return (
+    <>
+      {text.map(([k, r], i) => (
+        <ruby key={i}>
+          {k}
+          <rt>{r}</rt>
+        </ruby>
+      ))}
+    </>
   );
 }
 

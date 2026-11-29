@@ -720,3 +720,14 @@ h1 small {
     animation: none;
   }
 }
+
+/* furigana */
+.piece-title {
+  line-height: 1.9;
+}
+.piece-title rt {
+  font-size: 0.45em;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.05em;
+}

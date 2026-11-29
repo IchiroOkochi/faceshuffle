@@ -38,18 +38,25 @@ export const LAYER_ORDER: PieceId[] = [
   'mouth',
 ];
 
-export const PIECE_LABEL: Record<PieceId, string> = {
-  face: '輪郭',
-  leftBrow: '眉（画面の左）',
-  rightBrow: '眉（画面の右）',
-  leftEye: '目（画面の左）',
-  rightEye: '目（画面の右）',
-  nose: '鼻',
-  mouth: '口',
-  leftEar: '耳（画面の左）',
-  rightEar: '耳（画面の右）',
-  hair: '髪',
+/** [kanji, reading] segments, rendered with furigana. "左/右" = as seen on screen. */
+export type RubyText = [string, string][];
+
+export const PIECE_RUBY: Record<PieceId, RubyText> = {
+  face: [['輪郭', 'りんかく']],
+  leftBrow: [['左', 'ひだり'], ['眉', 'まゆ']],
+  rightBrow: [['右', 'みぎ'], ['眉', 'まゆ']],
+  leftEye: [['左', 'ひだり'], ['目', 'め']],
+  rightEye: [['右', 'みぎ'], ['目', 'め']],
+  nose: [['鼻', 'はな']],
+  mouth: [['口', 'くち']],
+  leftEar: [['左', 'ひだり'], ['耳', 'みみ']],
+  rightEar: [['右', 'みぎ'], ['耳', 'みみ']],
+  hair: [['髪', 'かみ']],
 };
+
+export const PIECE_LABEL = Object.fromEntries(
+  Object.entries(PIECE_RUBY).map(([id, parts]) => [id, parts.map(([k]) => k).join('')]),
+) as Record<PieceId, string>;
 
 export interface Point {
   x: number;
