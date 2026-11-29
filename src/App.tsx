@@ -622,7 +622,7 @@ function ScoreCard({ score }: { score: Score }) {
       </div>
       <div className={done ? 'score-rank show' : 'score-rank'}>{score.rank}</div>
       <div className="score-detail">
-        いちばん正確：<b>{PIECE_LABEL[score.best]}</b>　いちばんズレた：<b>{PIECE_LABEL[score.worst]}</b>
+        いちばんマシ：<b>{PIECE_LABEL[score.best]}</b>　いちばん迷子：<b>{PIECE_LABEL[score.worst]}</b>
       </div>
     </div>
   );

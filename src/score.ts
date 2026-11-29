@@ -33,10 +33,16 @@ export function scorePlacement(pieces: PieceSet, positions: Partial<Record<Piece
   return { percent, best: sorted[0].id, worst: sorted[sorted.length - 1].id, rank: rankFor(percent) };
 }
 
+// Sarcastic one-liners; one is picked at random so replays stay fresh.
+const COMMENTS: [number, string[]][] = [
+  [90, ['…で、ズルしました？', '福笑いの意味、わかってます？', '正解しすぎてつまらない', '本人より本人']],
+  [75, ['親戚にはいそう', '遠目なら本人', 'パスポートは通らない顔', '本人…のいとこ？']],
+  [50, ['どちら様ですか？', 'お母さんでも気づかない', '本人が見たら泣く', 'なんとなく人類']],
+  [25, ['これは…人間？', '新種の生き物ですね', '顔のパーツが迷子です', '似顔絵なら事件は迷宮入り']],
+  [0, ['もはや現代アート', '人類への挑戦状', '顔とは何かを考えさせられる', 'ピカソも二度見']],
+];
+
 function rankFor(p: number): string {
-  if (p >= 90) return '神の手！ほぼ本人';
-  if (p >= 75) return 'おしい！かなりそっくり';
-  if (p >= 50) return 'なかなかの福顔';
-  if (p >= 25) return 'えっ、だれ…？';
-  return '大爆笑の芸術作品';
+  const list = COMMENTS.find(([min]) => p >= min)![1];
+  return list[Math.floor(Math.random() * list.length)];
 }
