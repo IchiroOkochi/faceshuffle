@@ -795,3 +795,45 @@ h1 small {
   font-weight: 700;
   color: var(--muted);
 }
+
+/* ---------- recognition caution ---------- */
+
+.tips {
+  width: 100%;
+  max-width: 400px;
+  text-align: left;
+  background: #fff6e6;
+  border: 2px solid #f3c76b;
+  border-radius: 18px;
+  padding: 14px 16px;
+  margin-top: 6px;
+}
+.tips h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  margin: 0 0 6px;
+  color: #9a5b00;
+}
+.tips h3 {
+  font-size: 13px;
+  margin: 10px 0 4px;
+}
+.tips p,
+.tips li {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink);
+  margin: 0;
+}
+.tips ul {
+  margin: 0;
+  padding-left: 1.3em;
+}
+.camera .hint small {
+  font-size: 12px;
+}
+.home {
+  padding-bottom: 64px;
+}

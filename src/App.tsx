@@ -148,6 +148,7 @@ function Home(props: { error?: string; onCamera: () => void; onPick: () => void;
         </button>
       </div>
       <HowTo />
+      <Tips />
       <p className="note">
         写真はこの端末の中だけで処理され、どこにもアップロードされません。本人や許可をもらった人の写真で遊んでください。
       </p>
@@ -161,6 +162,30 @@ function Home(props: { error?: string; onCamera: () => void; onPick: () => void;
         </button>
       )}
     </main>
+  );
+}
+
+/** Caution: recognition isn't perfect, plus what to try. */
+function Tips() {
+  return (
+    <section className="tips" aria-labelledby="tips-title">
+      <h2 id="tips-title">
+        <Icon name="info" size={20} />
+        うまく認識されないことがあります
+      </h2>
+      <p>
+        写真によっては、眉・耳・髪などのパーツが見つからなかったり、形がずれたりします。見つからなかったパーツは、その番がとばされます（耳は輪郭とセットになります）。
+      </p>
+      <h3>うまくいかないときは</h3>
+      <ul>
+        <li>正面を向いて、顔全体を枠に入れる</li>
+        <li>明るい場所で、顔に影がかからないようにする</li>
+        <li>前髪を上げて、おでこと眉を出す</li>
+        <li>メガネ・帽子・マスクは外す</li>
+        <li>髪を耳にかけると、耳もパーツになる</li>
+        <li>それでもダメなら、別の写真で試す</li>
+      </ul>
+    </section>
   );
 }
 
@@ -219,7 +244,11 @@ function Camera(props: { onCapture: (c: HTMLCanvasElement) => void; onCancel: ()
         <div className="face-guide" />
         {!ready && <div className="camera-wait">カメラを起動中…</div>}
       </div>
-      <p className="hint">顔を枠に合わせて、正面を向いてください</p>
+      <p className="hint">
+        顔を枠に合わせて、正面を向いてください
+        <br />
+        <small>前髪を上げて、明るい場所で撮るとうまくいきやすいです</small>
+      </p>
       <div className="camera-bar">
         <button className="btn small ghost" onClick={props.onCancel}>
           <Icon name="back" size={18} />
