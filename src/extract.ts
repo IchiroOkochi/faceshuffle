@@ -445,8 +445,17 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
       { x: x1 - m, y: top - hb * 0.9 },
       { x: x0 + m, y: top - hb * 0.9 },
     ];
+    // Bangs: stray dark strands often pass the "skin" test, so if the band is largely hair,
+    // don't trust it at all and use the cheek instead.
+    let bandTotal = 0;
+    let bandHair = 0;
+    sampleLum(px, W, H, band, 0, (i) => {
+      bandTotal++;
+      if (hair[i] > 0.4) bandHair++;
+      return false;
+    });
     const forehead = sampleLum(px, W, H, band, 0, cleanSkin);
-    if (forehead.length >= 40) return median(forehead);
+    if (forehead.length >= 40 && bandHair / Math.max(1, bandTotal) < 0.3) return median(forehead);
     const cx = (x0 + x1) / 2;
     const cheek = Math.abs(lm[205].x - cx) < Math.abs(lm[425].x - cx) ? lm[205] : lm[425];
     const c = sampleLum(px, W, H, circlePoly(cheek, fw * 0.07), 0, cleanSkin);
@@ -465,6 +474,22 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
       return true;
     });
     if (inside.length < 20) return { present: true, dy: 0 }; // can't tell: keep it
+    // Hair over or right above the brow (bangs) means the brow may just be hidden: keep it.
+    const hairFrac = (dy: number) => {
+      let t = 0;
+      let n = 0;
+      sampleLum(px, W, H, region, dy, (i) => {
+        t++;
+        if (hair[i] > 0.4) n++;
+        return false;
+      });
+      return n / Math.max(1, t);
+    };
+    const hairNear = Math.max(hairy / total, hairFrac(-0.6 * h), hairFrac(-1.2 * h));
+    if (hairNear > 0.15) {
+      console.debug('[faceshuffle] brow', id, 'kept: hair nearby', hairNear.toFixed(2));
+      return { present: true, dy: 0 };
+    }
     const ref = skinRefFor(core);
     if (ref <= 0) return { present: true, dy: 0 };
     const contrast = (lums: number[]) => (ref - lums[Math.floor(lums.length * 0.25)]) / ref;
@@ -482,7 +507,6 @@ export async function extractPieces(photo: HTMLCanvasElement): Promise<PieceSet>
     }
     console.debug('[faceshuffle] brow', id, 'search best', best.c.toFixed(3), 'at', (best.dy / h).toFixed(1), 'h');
     if (best.c > BROW_CONTRAST + 0.05) return { present: true, dy: best.dy };
-    if (hairy / total > 0.25) return { present: true, dy: 0 }; // bangs over the brow: keep it
     return { present: false, dy: 0 };
   };
   const browFixL = findBrow(browCoreL, 'leftBrow');
