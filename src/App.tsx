@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createDemoPieces } from './demoPieces';
 import { HowTo } from './howto';
+import { scorePlacement, type Score } from './score';
 import { Icon, Logo } from './icons';
 import { extractPieces, FaceNotFoundError, loadModels, prepareImage } from './extract';
 import { buzz, isMuted, setMuted, sfx, startBgm, stopBgm, unlockAudio } from './sound';
@@ -407,7 +408,7 @@ function clamp(p: Point): Point {
 
 const BG = '#fffdf8';
 
-function renderComposite(pieces: PieceSet, positions: Positions, size = 1080): HTMLCanvasElement {
+function renderComposite(pieces: PieceSet, positions: Positions, score: Score, size = 1080): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const ctx = c.getContext('2d')!;
@@ -424,6 +425,8 @@ function renderComposite(pieces: PieceSet, positions: Positions, size = 1080): H
   ctx.font = `600 ${size * 0.026}px system-ui, sans-serif`;
   ctx.textAlign = 'right';
   ctx.fillText('FaceShuffle', size * 0.97, size * 0.965);
+  ctx.textAlign = 'left';
+  ctx.fillText(`一致率 ${score.percent}%  ${score.rank}`, size * 0.03, size * 0.965);
   return c;
 }
 
@@ -435,6 +438,7 @@ function Reveal(props: { pieces: PieceSet; positions: Positions; onReplay: () =>
   const [count, setCount] = useState(3);
   const [answer, setAnswer] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [score] = useState(() => scorePlacement(props.pieces, props.positions));
 
   useEffect(() => {
     if (count === 3) sfx.drumroll(2.1);
@@ -448,10 +452,10 @@ function Reveal(props: { pieces: PieceSet; positions: Positions; onReplay: () =>
   }, [count]);
 
   useEffect(() => {
-    toBlob(renderComposite(props.pieces, props.positions))
+    toBlob(renderComposite(props.pieces, props.positions, score))
       .then((b) => setFile(new File([b], 'faceshuffle.png', { type: 'image/png' })))
       .catch(console.error);
-  }, [props.pieces, props.positions]);
+  }, [props.pieces, props.positions, score]);
 
   const canShareFile = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
 
@@ -493,6 +497,7 @@ function Reveal(props: { pieces: PieceSet; positions: Positions; onReplay: () =>
           ))}
         {!shown && <div className="countdown">{count}</div>}
       </div>
+      {shown && <ScoreCard score={score} />}
       {shown && (
         <div className="buttons">
           <button className="btn small toggle" onClick={() => {
@@ -582,6 +587,43 @@ function Confetti() {
           }
         />
       ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function ScoreCard({ score }: { score: Score }) {
+  const [shownPct, setShownPct] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    const start = performance.now() + 500;
+    const dur = 1100;
+    const step = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - start) / dur));
+      setShownPct(Math.round(score.percent * (1 - (1 - t) ** 3)));
+      if (t < 1) raf = requestAnimationFrame(step);
+      else sfx.score(score.percent);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [score.percent]);
+  const done = shownPct === score.percent;
+  return (
+    <div className="score-card">
+      <div className="score-main">
+        <span className="score-label">
+          <Ruby text={[['一致率', 'いっちりつ']]} />
+        </span>
+        <span className="score-num">
+          {shownPct}
+          <small>%</small>
+        </span>
+      </div>
+      <div className={done ? 'score-rank show' : 'score-rank'}>{score.rank}</div>
+      <div className="score-detail">
+        いちばん正確：<b>{PIECE_LABEL[score.best]}</b>　いちばんズレた：<b>{PIECE_LABEL[score.worst]}</b>
+      </div>
     </div>
   );
 }

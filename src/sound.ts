@@ -129,6 +129,14 @@ export const sfx = {
     noise(c, t + 0.36, 1.2, { vol: 0.12, freq: 7000, type: 'highpass' });
     tone(c, 110, t + 0.36, { type: 'sine', vol: 0.5, decay: 0.5, slideTo: 50 });
   },
+  /** Score landed: brighter chime for higher scores */
+  score(percent: number) {
+    const c = ready();
+    if (!c) return;
+    const t = c.currentTime;
+    const notes = percent >= 75 ? [784, 988, 1175, 1568] : percent >= 40 ? [659, 784, 988] : [392, 370, 349];
+    notes.forEach((f, i) => tone(c, f, t + i * 0.08, { type: 'triangle', vol: 0.16, decay: 0.35 }));
+  },
   /** Pieces sliding to their correct places */
   whoosh() {
     const c = ready();
