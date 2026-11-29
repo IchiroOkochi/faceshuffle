@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { createDemoPieces } from './demoPieces';
 import { HowTo } from './howto';
 import { scorePlacement, type Score } from './score';
 import { Icon, Logo } from './icons';
 import { extractPieces, FaceNotFoundError, loadModels, prepareImage } from './extract';
 import { buzz, isMuted, setMuted, sfx, startBgm, stopBgm, unlockAudio } from './sound';
-import { LAYER_ORDER, PIECE_LABEL, PIECE_ORDER, PIECE_RUBY, type RubyText, type Piece, type PieceId, type PieceSet, type Point } from './types';
+import { LAYER_ORDER, PIECE_ORDER, pieceLabel, pieceName, type RubyText, type Piece, type PieceId, type PieceSet, type Point } from './types';
 
 type Positions = Partial<Record<PieceId, Point>>;
 
@@ -13,8 +13,9 @@ type Screen =
   | { kind: 'home'; error?: string }
   | { kind: 'camera' }
   | { kind: 'processing' }
-  | { kind: 'placing'; pieces: PieceSet }
-  | { kind: 'reveal'; pieces: PieceSet; positions: Positions };
+  // mirrored: the photo is a mirror image (our camera preview), which flips left/right names
+  | { kind: 'placing'; pieces: PieceSet; mirrored: boolean }
+  | { kind: 'reveal'; pieces: PieceSet; mirrored: boolean; positions: Positions };
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'home' });
@@ -30,14 +31,14 @@ export default function App() {
     return () => window.removeEventListener('pointerdown', unlock, { capture: true });
   }, []);
 
-  const process = useCallback(async (source: Blob | HTMLCanvasElement) => {
+  const process = useCallback(async (source: Blob | HTMLCanvasElement, mirrored: boolean) => {
     setScreen({ kind: 'processing' });
     // let the loading screen paint before heavy work
     await new Promise((r) => setTimeout(r, 50));
     try {
       const photo = await prepareImage(source);
       const pieces = await extractPieces(photo);
-      setScreen({ kind: 'placing', pieces });
+      setScreen({ kind: 'placing', pieces, mirrored });
     } catch (e) {
       console.error(e);
       const error =
@@ -51,7 +52,7 @@ export default function App() {
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     e.target.value = '';
-    if (f) process(f);
+    if (f) process(f, false);
   };
 
   return (
@@ -65,12 +66,12 @@ export default function App() {
           error={screen.error}
           onCamera={() => setScreen({ kind: 'camera' })}
           onPick={() => fileRef.current?.click()}
-          onDemo={() => setScreen({ kind: 'placing', pieces: createDemoPieces() })}
+          onDemo={() => setScreen({ kind: 'placing', pieces: createDemoPieces(), mirrored: false })}
         />
       )}
       {screen.kind === 'camera' && (
         <Camera
-          onCapture={(c) => process(c)}
+          onCapture={(c) => process(c, true)}
           onCancel={() => setScreen({ kind: 'home' })}
           onUnavailable={() => {
             setScreen({ kind: 'home' });
@@ -82,15 +83,17 @@ export default function App() {
       {screen.kind === 'placing' && (
         <Placement
           pieces={screen.pieces}
-          onDone={(positions) => setScreen({ kind: 'reveal', pieces: screen.pieces, positions })}
+          mirrored={screen.mirrored}
+          onDone={(positions) => setScreen({ kind: 'reveal', pieces: screen.pieces, mirrored: screen.mirrored, positions })}
           onQuit={() => setScreen({ kind: 'home' })}
         />
       )}
       {screen.kind === 'reveal' && (
         <Reveal
           pieces={screen.pieces}
+          mirrored={screen.mirrored}
           positions={screen.positions}
-          onReplay={() => setScreen({ kind: 'placing', pieces: screen.pieces })}
+          onReplay={() => setScreen({ kind: 'placing', pieces: screen.pieces, mirrored: screen.mirrored })}
           onNew={() => setScreen({ kind: 'home' })}
         />
       )}
@@ -258,7 +261,7 @@ function PieceImg(props: {
     <img
       className={`piece ${props.className ?? ''}`}
       src={piece.url}
-      alt={PIECE_LABEL[piece.id]}
+      alt={pieceLabel(piece.id, false)}
       draggable={false}
       onPointerDown={props.onPointerDown}
       style={{
@@ -274,7 +277,7 @@ function PieceImg(props: {
 
 const START: Point = { x: 0.5, y: 0.5 };
 
-function Placement(props: { pieces: PieceSet; onDone: (p: Positions) => void; onQuit: () => void }) {
+function Placement(props: { pieces: PieceSet; mirrored: boolean; onDone: (p: Positions) => void; onQuit: () => void }) {
   const [step, setStep] = useState(0);
   const [pos, setPos] = useState<Point>(START);
   const [saved, setSaved] = useState<Positions>({});
@@ -354,8 +357,13 @@ function Placement(props: { pieces: PieceSet; onDone: (p: Positions) => void; on
       </header>
       <h2 className="piece-title">
         <span>
-          <Ruby text={PIECE_RUBY[id]} />
+          <Ruby text={pieceName(id, props.mirrored).main} />
         </span>
+        {pieceName(id, props.mirrored).note && (
+          <small className="side-note">
+            <Ruby text={pieceName(id, props.mirrored).note!} />
+          </small>
+        )}
         を<Ruby text={[['置', 'お']]} />こう
       </h2>
       <div
@@ -390,12 +398,16 @@ function Placement(props: { pieces: PieceSet; onDone: (p: Positions) => void; on
 function Ruby({ text }: { text: RubyText }) {
   return (
     <>
-      {text.map(([k, r], i) => (
-        <ruby key={i}>
-          {k}
-          <rt>{r}</rt>
-        </ruby>
-      ))}
+      {text.map(([k, r], i) =>
+        r ? (
+          <ruby key={i}>
+            {k}
+            <rt>{r}</rt>
+          </ruby>
+        ) : (
+          <Fragment key={i}>{k}</Fragment>
+        ),
+      )}
     </>
   );
 }
@@ -434,7 +446,13 @@ function toBlob(c: HTMLCanvasElement): Promise<Blob> {
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob failed'))), 'image/png'));
 }
 
-function Reveal(props: { pieces: PieceSet; positions: Positions; onReplay: () => void; onNew: () => void }) {
+function Reveal(props: {
+  pieces: PieceSet;
+  mirrored: boolean;
+  positions: Positions;
+  onReplay: () => void;
+  onNew: () => void;
+}) {
   const [count, setCount] = useState(3);
   const [answer, setAnswer] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -497,7 +515,7 @@ function Reveal(props: { pieces: PieceSet; positions: Positions; onReplay: () =>
           ))}
         {!shown && <div className="countdown">{count}</div>}
       </div>
-      {shown && <ScoreCard score={score} />}
+      {shown && <ScoreCard score={score} mirrored={props.mirrored} />}
       {shown && (
         <div className="buttons">
           <button className="btn small toggle" onClick={() => {
@@ -593,7 +611,7 @@ function Confetti() {
 
 // ---------------------------------------------------------------------------
 
-function ScoreCard({ score }: { score: Score }) {
+function ScoreCard({ score, mirrored }: { score: Score; mirrored: boolean }) {
   const [shownPct, setShownPct] = useState(0);
   useEffect(() => {
     let raf = 0;
@@ -622,7 +640,12 @@ function ScoreCard({ score }: { score: Score }) {
       </div>
       <div className={done ? 'score-rank show' : 'score-rank'}>{score.rank}</div>
       <div className="score-detail">
-        いちばんマシ：<b>{PIECE_LABEL[score.best]}</b>　いちばん迷子：<b>{PIECE_LABEL[score.worst]}</b>
+        <div>
+          いちばんマシ：<b>{pieceLabel(score.best, mirrored)}</b>
+        </div>
+        <div>
+          いちばん迷子：<b>{pieceLabel(score.worst, mirrored)}</b>
+        </div>
       </div>
     </div>
   );

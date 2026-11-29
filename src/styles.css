@@ -789,3 +789,9 @@ h1 small {
 .score-detail b {
   color: var(--ink);
 }
+
+.piece-title .side-note {
+  font-size: 0.68em;
+  font-weight: 700;
+  color: var(--muted);
+}

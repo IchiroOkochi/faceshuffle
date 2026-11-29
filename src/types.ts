@@ -38,25 +38,61 @@ export const LAYER_ORDER: PieceId[] = [
   'mouth',
 ];
 
-/** [kanji, reading] segments, rendered with furigana. "左/右" = as seen on screen. */
+/** [text, reading] segments, rendered with furigana (empty reading = plain text). */
 export type RubyText = [string, string][];
 
-export const PIECE_RUBY: Record<PieceId, RubyText> = {
-  face: [['輪郭', 'りんかく']],
-  leftBrow: [['左', 'ひだり'], ['眉', 'まゆ']],
-  rightBrow: [['右', 'みぎ'], ['眉', 'まゆ']],
-  leftEye: [['左', 'ひだり'], ['目', 'め']],
-  rightEye: [['右', 'みぎ'], ['目', 'め']],
-  nose: [['鼻', 'はな']],
-  mouth: [['口', 'くち']],
-  leftEar: [['左', 'ひだり'], ['耳', 'みみ']],
-  rightEar: [['右', 'みぎ'], ['耳', 'みみ']],
-  hair: [['髪', 'かみ']],
+const PART: Record<PieceId, [string, string]> = {
+  face: ['輪郭', 'りんかく'],
+  leftBrow: ['眉', 'まゆ'],
+  rightBrow: ['眉', 'まゆ'],
+  leftEye: ['目', 'め'],
+  rightEye: ['目', 'め'],
+  nose: ['鼻', 'はな'],
+  mouth: ['口', 'くち'],
+  leftEar: ['耳', 'みみ'],
+  rightEar: ['耳', 'みみ'],
+  hair: ['髪', 'かみ'],
 };
 
-export const PIECE_LABEL = Object.fromEntries(
-  Object.entries(PIECE_RUBY).map(([id, parts]) => [id, parts.map(([k]) => k).join('')]),
-) as Record<PieceId, string>;
+/** Which side of the SCREEN a piece id is on (ids are screen-based). */
+const SCREEN_SIDE: Partial<Record<PieceId, 'L' | 'R'>> = {
+  leftBrow: 'L',
+  rightBrow: 'R',
+  leftEye: 'L',
+  rightEye: 'R',
+  leftEar: 'L',
+  rightEar: 'R',
+};
+
+const SIDE_RUBY = { L: ['左', 'ひだり'], R: ['右', 'みぎ'] } as const;
+
+export interface PieceName {
+  /** e.g. 右目 — the person's own side */
+  main: RubyText;
+  /** e.g. （向かって左） — which side it is on screen */
+  note?: RubyText;
+}
+
+/**
+ * Name a piece from the person's point of view, plus where it sits on screen.
+ * In a normal photo the person's right eye is on the viewer's left.
+ * A mirrored selfie (like our camera preview) flips that.
+ */
+export function pieceName(id: PieceId, mirrored: boolean): PieceName {
+  const part = PART[id];
+  const screen = SCREEN_SIDE[id];
+  if (!screen) return { main: [part] };
+  const person = (screen === 'L') !== mirrored ? 'R' : 'L';
+  return {
+    main: [[...SIDE_RUBY[person]], part],
+    note: [['（', ''], ['向', 'む'], ['かって', ''], [...SIDE_RUBY[screen]], ['）', '']],
+  };
+}
+
+export function pieceLabel(id: PieceId, mirrored: boolean): string {
+  const n = pieceName(id, mirrored);
+  return [...n.main, ...(n.note ?? [])].map(([k]) => k).join('');
+}
 
 export interface Point {
   x: number;
